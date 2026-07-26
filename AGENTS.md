@@ -33,6 +33,10 @@ generated from it.
    `cd frontend && pnpm i && pnpm typecheck`.
 4. **Read the gates before touching code**: "Verification recipes" below — every gate has a
    negative probe; run one to see it bite.
+5. **Install the push gates**: `git config core.hooksPath .githooks` — diff-scoped pre-push
+   checks distilled from real findings (`docs/PR_SELF_CHECK.md` is the human/agent-side
+   checklist; the `selfcheck` CI workflow re-runs the same script, so `--no-verify` only
+   skips the local reminder).
 
 **Standing trigger — whenever you bump the krpc version** (`backend/gradle.properties`
 `krpcVersion`/`extRpcVersion`): re-run the skill refresh in step 1 in the same change — the
@@ -114,6 +118,11 @@ Every gate here is *live* — prove it by making it fail, then reverting:
 - **DS drift.** `pnpm ds:check` is green; change a hex in `packages/app/src/features/theme.ts`
   without the tailwind token → red.
 - **Secrets.** `gitleaks git --config .gitleaks.toml .` over full history → clean.
+- **Selfcheck push gates.** `bash .githooks/pre-push --range origin/main..HEAD` → clean on a
+  clean branch. Negative probes: (①) edit one char in `frontend/packages/api-client/src/*.ts`,
+  commit → BLOCKED; (③) add `db/migration/V1__probe.sql` (V1 exists on baseline), commit →
+  BLOCKED; revert both. (②) contract-without-regen prints a WARN only — the
+  api-client-freshness gate is the arbiter.
 
 ## Generated-artifact guardrails
 

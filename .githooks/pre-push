@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# pre-push — diff-scoped gates distilled from real findings (krpc guardrails
+# mechanism; kernel + template: .claude/skills/krpc/references/guardrails.md).
+# Every check cites its source; every check ships with a negative probe
+# (recipes: AGENTS.md § Verification recipes). Checklist: docs/PR_SELF_CHECK.md.
+#
+# Install (once): git config core.hooksPath .githooks
+# Baseline branch: git config hooks.baseline origin/main   (default origin/main)
+# CI / manual re-run: .githooks/pre-push --range origin/main..HEAD [remote_ref]
+#   The hook is a reminder (bypassable via --no-verify); CI re-running the same
+#   script (selfcheck workflow) is the actual gate.
+set -u
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+cd "$ROOT" || exit 1
+BASELINE="$(git config --get hooks.baseline 2>/dev/null || echo origin/main)"
+ZERO=0000000000000000000000000000000000000000
+FAIL=0
+
+# ① Hand-edited generated client.
+#   frontend/packages/api-client/ is a projection of the backend contract; the
+#   only legitimate way it changes is a regeneration triggered by a contract or
+#   generator change. Source: the api-client-freshness CI gate exists for exactly
+#   this failure class (see AGENTS.md § Generated-artifact guardrails); this is
+#   its millisecond pre-push mirror.
+#   Negative probe: edit one char in frontend/packages/api-client/src/*.ts,
+#   commit, run `--range HEAD~1..HEAD` → BLOCKED; revert.
+check_client_hand_edit() {
+  local range="$1"
+  git diff --name-only "$range" -- 'frontend/packages/api-client/*' 2>/dev/null \
+    | grep -q . || return 0
+  git diff --name-only "$range" -- 'backend/bookshelf-api/*' 'backend/ts-gen/*' \
+      'backend/scripts/gen-ts.sh' 2>/dev/null | grep -q . && return 0
+  printf 'pre-push: BLOCKED — frontend/packages/api-client/** changed with no contract or\n' >&2
+  printf '  generator change. The client is generated: edit backend/bookshelf-api/** and run\n' >&2
+  printf '  `bash backend/scripts/gen-ts.sh ../frontend/packages/api-client` instead of hand-editing.\n' >&2
+  FAIL=1
+}
+
+# ② Contract changed, generated client untouched (warn-only: a javadoc-level
+#   change can legitimately regenerate to a no-op; the freshness CI gate is the
+#   arbiter). Source: same failure class as ① — stale client vs contract.
+check_contract_regen() {
+  local range="$1"
+  git diff --name-only "$range" -- 'backend/bookshelf-api/src/*' 2>/dev/null \
+    | grep -q . || return 0
+  git diff --name-only "$range" -- 'frontend/packages/api-client/*' 2>/dev/null \
+    | grep -q . && return 0
+  printf 'pre-push: WARN — backend contract (bookshelf-api) changed but the generated client\n' >&2
+  printf '  did not. If regeneration is a no-op this is fine; otherwise run gen-ts.sh —\n' >&2
+  printf '  the api-client-freshness CI gate will fail a stale client.\n' >&2
+}
+
+# ③ Flyway numbering collision against baseline.
+#   Source: real collision incident in a downstream krpc service repo (duplicate
+#   V-number = deployment failure in every environment); starter ships the proven
+#   guard so derived projects inherit it.
+#   Negative probe: add db/migration/V1__probe.sql (V1 exists on baseline),
+#   commit, run `--range HEAD~1..HEAD` → BLOCKED; revert.
+check_flyway_collision() {
+  local range="$1" new_migs base_nums n
+  new_migs=$(git diff --name-only --diff-filter=A "$range" -- '*/db/migration/V*.sql' 2>/dev/null || true)
+  [ -n "$new_migs" ] || return 0
+  base_nums=$(git ls-tree -r --name-only "$BASELINE" 2>/dev/null \
+    | sed -nE 's|.*/db/migration/V([0-9]+)__.*|\1|p' | sort -u)
+  while IFS= read -r f; do
+    n=$(basename "$f" | sed -nE 's|V([0-9]+)__.*|\1|p')
+    [ -n "$n" ] || continue
+    if printf '%s\n' "$base_nums" | grep -qx "$n"; then
+      printf 'pre-push: BLOCKED — Flyway V%s collides with an existing number on %s (%s).\n' "$n" "$BASELINE" "$f" >&2
+      printf '  git fetch, check the baseline migration dir, renumber.\n' >&2
+      FAIL=1
+    fi
+  done <<< "$new_migs"
+}
+
+check_range() {
+  local range="$1" remote_ref="${2:-}"
+  check_client_hand_edit "$range"
+  check_contract_regen "$range"
+  check_flyway_collision "$range"
+}
+
+# driver: hook mode (ranges on stdin) or --range mode (CI / manual re-run)
+if [ "${1:-}" = "--range" ] && [ -n "${2:-}" ]; then
+  check_range "$2" "${3:-}"
+else
+  while read -r _local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$ZERO" ] && continue
+    if [ "$remote_sha" = "$ZERO" ]; then
+      base=$(git merge-base "$BASELINE" "$local_sha" 2>/dev/null || true)
+      [ -n "$base" ] || continue
+      check_range "$base..$local_sha" "$remote_ref"
+    else
+      check_range "$remote_sha..$local_sha" "$remote_ref"
+    fi
+  done
+fi
+
+exit "$FAIL"
