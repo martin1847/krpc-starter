@@ -5,6 +5,8 @@ dist/
 .expo/
 .turbo/
 .pnpm-store/
+# Mutation-testing scratch: sandboxes, incremental state, HTML/JSON reports (`pnpm mutation`).
+.stryker-tmp/
 *.tsbuildinfo
 
 # ── Java / backend ───────────────────────────────────────────────────────────
