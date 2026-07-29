@@ -1,6 +1,6 @@
 # Frontend CI — PR + trunk gate for frontend/. Pure Node, no JDK: typecheck, lint, tests,
-# dependency boundaries, DS-drift. Secret scanning is the repo-wide secret-scan workflow;
-# api-client freshness is its own JDK job (api-client-freshness.yml).
+# dependency boundaries, DS-drift, mutation (assertion strength). Secret scanning is the repo-wide
+# secret-scan workflow; api-client freshness is its own JDK job (api-client-freshness.yml).
 name: frontend-ci
 run-name: frontend-ci ${{ github.sha }}
 
@@ -29,7 +29,7 @@ defaults:
 
 jobs:
   gate:
-    name: typecheck + lint + test + boundaries
+    name: typecheck + lint + test + boundaries + mutation
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -68,3 +68,19 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+      # Assertion strength, not coverage: Stryker mutates the pure logic (packages/core +
+      # the packages/api envelope) and re-runs the suite per mutant. A mutant that survives is
+      # a line the tests execute but never check. Fresh checkout = no incremental state, so this
+      # is always the full sweep (~5s for 130 mutants); per-file floors are the break condition.
+      - name: Mutation (assertion strength)
+        run: pnpm mutation
+
+      # The HTML report is the only readable way to see WHICH mutant survived; keep it on red.
+      - name: Upload mutation report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: frontend/.stryker-tmp/reports/
+          retention-days: 7

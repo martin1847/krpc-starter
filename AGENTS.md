@@ -89,6 +89,7 @@ Frontend (from `frontend/`, pure Node):
 | `pnpm typecheck` | tsc across every package/app |
 | `pnpm lint` | eslint |
 | `pnpm test` | vitest (`packages/core`, `packages/api`) |
+| `pnpm mutation` | **assertion strength** — Stryker mutates the pure logic and re-runs the suite (~5s); per-file floors |
 | `pnpm depcruise` | architectural boundaries (only `packages/api` may reach the backend) |
 | `pnpm ds:check` | design-token drift (runtime `theme.ts` ↔ tailwind tokens) |
 | `pnpm dev:web` / `pnpm dev:mobile` | run the web / native app |
@@ -123,6 +124,18 @@ Every gate here is *live* — prove it by making it fail, then reverting:
 - **No arbitrary Tailwind values.** `pnpm lint` is green. Negative probe: add
   `className="text-[13px]"` to any component → `no-restricted-syntax` fails → revert. Fix
   pattern: extend a token (`tailwind.config.cjs`, mirror in `theme.ts`), never inline a value.
+- **Assertion strength (mutation).** `cd frontend && pnpm mutation` → green (~5s; 130 mutants over
+  `packages/core` + the `packages/api` envelope). Coverage says a line RAN; this says an assertion
+  would NOTICE if it changed — the failure mode that dominates machine-written tests (80.2% of
+  agent test patches are weak- or no-oracle, arXiv:2606.18168), and the honest signal for a
+  perpetually-green suite. Negative probe (ran 2026-07-29): in `packages/core/src/money.test.ts`
+  weaken `expect(centsToMajor(-150)).toBe('-1.50')` → `.toBeTruthy()` → 2 sign-handling mutants
+  survive, `money.ts` 100% → 92% → below its 96% floor → red → revert → green. Deleting the whole
+  `it(...)` block does the same. The break condition is **per file**
+  (`frontend/scripts/check-mutation-floors.mjs`), because the project-wide score only moves ~1.5
+  points for one lost assertion and would stay green. When a survivor is real, fix the test — the
+  floor is a ratchet, and lowering it is a REQUIRE-APPROVAL change. `.stryker-tmp/reports/mutation.html`
+  shows exactly which mutant lived (CI uploads it on failure).
 - **Secrets.** `gitleaks git --config .gitleaks.toml .` over full history → clean.
 - **Selfcheck push gates.** `bash .githooks/pre-push --range origin/main..HEAD` → clean on a
   clean branch. Negative probes: (①) edit one char in `frontend/packages/api-client/src/*.ts`,
