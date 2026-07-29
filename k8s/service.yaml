@@ -13,7 +13,7 @@ spec:
   selector:
     app.kubernetes.io/name: bookshelf-server
   ports:
-    # krpc HTTP gateway: /agent/discover, /agent/invoke, /mcp (when KRPC_MCP=true), /q/health/*.
+    # krpc HTTP gateway: /agent/discover, /agent/invoke, /mcp (when KRPC_MCP=true). Health lives on 8081 (not in this Service).
     - name: http
       port: 8080
       targetPort: http

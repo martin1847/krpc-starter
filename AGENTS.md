@@ -105,7 +105,7 @@ Backend (from `backend/`, JDK 21 + Docker):
 | `bash scripts/gen-ts.sh ../frontend/packages/api-client` | regenerate the committed TS client |
 | `./gradlew japicmp` | API-compat gate (standalone; wire into CI post-graduation — see README) |
 | `docker build -t starter/bookshelf-server:dev -f Dockerfile .` | the deployable JVM image (multi-stage → UBI9 JRE 21, non-root uid 185). Runs **no tests** by design — `backend-ci` owns those; an image build that looked like a test gate but ran zero tests is the worse failure |
-| `docker run --rm -p 8080:8080 -p 50051:50051 -e QUARKUS_DATASOURCE_JDBC_URL=… -e QUARKUS_DATASOURCE_USERNAME=… -e QUARKUS_DATASOURCE_PASSWORD=… starter/bookshelf-server:dev` | run that image against an **external** Postgres (the image bundles no DB). Probe it at `/q/health/live` + `/q/health/ready` — same paths `k8s/deployment.yaml` uses |
+| `docker run --rm -p 8080:8080 -p 8081:8081 -p 50051:50051 -e QUARKUS_DATASOURCE_JDBC_URL=… -e QUARKUS_DATASOURCE_USERNAME=… -e QUARKUS_DATASOURCE_PASSWORD=… starter/bookshelf-server:dev` | run that image against an **external** Postgres (the image bundles no DB). Probe it at `/q/health/live` + `/q/health/ready` — same paths `k8s/deployment.yaml` uses |
 
 ## Verification recipes (with negative probes)
 

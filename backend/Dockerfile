@@ -31,14 +31,16 @@ COPY bookshelf-api/build.gradle bookshelf-api/
 COPY bookshelf-server/build.gradle bookshelf-server/
 COPY fitness-tests/build.gradle fitness-tests/
 COPY ts-gen/build.gradle ts-gen/
-RUN gradle --no-daemon -q :bookshelf-server:dependencies --configuration runtimeClasspath > /dev/null
+RUN --mount=type=cache,target=/home/gradle/.gradle,uid=1000 \
+    gradle --no-daemon -q :bookshelf-server:dependencies --configuration runtimeClasspath > /dev/null
 
 COPY . .
 # `-x test`: @QuarkusTest talks to a real Postgres (docker-compose, host :5435) which does not
 # exist inside a build container. Tests are the `backend-ci` job's responsibility, not the image's;
 # an image build that silently ran zero tests while *looking* like it gated them is worse than one
 # that says so. Output: bookshelf-server/build/quarkus-app/ (fast-jar layout).
-RUN gradle --no-daemon :bookshelf-server:quarkusBuild -x test
+RUN --mount=type=cache,target=/home/gradle/.gradle,uid=1000 \
+    gradle --no-daemon :bookshelf-server:quarkusBuild -x test
 
 # ── Stage 2: runtime ─────────────────────────────────────────────────────────
 # Same base as `quarkus.jib.base-jvm-image` in backend/build.gradle. Ships a JRE only (no javac,
