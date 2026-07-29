@@ -41,6 +41,10 @@ module.exports = {
       borderRadius: {
         card: '16px',
       },
+      fontSize: {
+        // Tab-bar label size. Tokenized so no component needs an arbitrary text-[11px].
+        tab: '11px',
+      },
       boxShadow: {
         card: '0 2px 12px rgba(20, 30, 60, 0.06)',
       },

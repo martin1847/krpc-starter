@@ -120,6 +120,9 @@ Every gate here is *live* — prove it by making it fail, then reverting:
   `data-access-only-in-packages-api` rule fails → revert.
 - **DS drift.** `pnpm ds:check` is green; change a hex in `packages/app/src/features/theme.ts`
   without the tailwind token → red.
+- **No arbitrary Tailwind values.** `pnpm lint` is green. Negative probe: add
+  `className="text-[13px]"` to any component → `no-restricted-syntax` fails → revert. Fix
+  pattern: extend a token (`tailwind.config.cjs`, mirror in `theme.ts`), never inline a value.
 - **Secrets.** `gitleaks git --config .gitleaks.toml .` over full history → clean.
 - **Selfcheck push gates.** `bash .githooks/pre-push --range origin/main..HEAD` → clean on a
   clean branch. Negative probes: (①) edit one char in `frontend/packages/api-client/src/*.ts`,

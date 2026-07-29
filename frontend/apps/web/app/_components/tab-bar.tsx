@@ -30,7 +30,7 @@ export function TabBar() {
             className="flex flex-1 flex-col items-center justify-center gap-0.5 bg-transparent"
           >
             <Icon size={24} color={active ? colors.brand500 : colors.inkMuted} />
-            <span className={`text-[11px] ${active ? 'text-brand-500' : 'text-ink-muted'}`}>{label}</span>
+            <span className={`text-tab ${active ? 'text-brand-500' : 'text-ink-muted'}`}>{label}</span>
           </button>
         );
       })}
