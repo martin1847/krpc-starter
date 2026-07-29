@@ -51,6 +51,7 @@ skill/SPEC snapshot must move together with the framework version it documents.
 krpc-starter/
 ├── README.md, AGENTS.md, docs/         # human quickstart · this file · governance skeleton
 ├── .github/workflows/                  # frontend-ci · backend-ci · api-client-freshness · native-ci · secret-scan
+├── k8s/                                # the deploy path: Deployment (probes/limits/DB-via-env) + Service. No DB, no helm/kustomize
 ├── frontend/                           # pnpm + Turborepo workspace root (pure Node, no JDK)
 │   ├── apps/web/                        Next.js + react-native-web (owns web routing + the /backend + /krpc proxies)
 │   ├── apps/mobile/                     Expo + expo-router (owns native routing)
@@ -103,6 +104,8 @@ Backend (from `backend/`, JDK 21 + Docker):
 | `./gradlew :bookshelf-server:quarkusDev` | run the server (gRPC :50051 + agent/MCP HTTP :8080) |
 | `bash scripts/gen-ts.sh ../frontend/packages/api-client` | regenerate the committed TS client |
 | `./gradlew japicmp` | API-compat gate (standalone; wire into CI post-graduation — see README) |
+| `docker build -t starter/bookshelf-server:dev -f Dockerfile .` | the deployable JVM image (multi-stage → UBI9 JRE 21, non-root uid 185). Runs **no tests** by design — `backend-ci` owns those; an image build that looked like a test gate but ran zero tests is the worse failure |
+| `docker run --rm -p 8080:8080 -p 8081:8081 -p 50051:50051 -e QUARKUS_DATASOURCE_JDBC_URL=… -e QUARKUS_DATASOURCE_USERNAME=… -e QUARKUS_DATASOURCE_PASSWORD=… starter/bookshelf-server:dev` | run that image against an **external** Postgres (the image bundles no DB). Probe it at `/q/health/live` + `/q/health/ready` — same paths `k8s/deployment.yaml` uses |
 
 ## Verification recipes (with negative probes)
 
@@ -142,6 +145,36 @@ Every gate here is *live* — prove it by making it fail, then reverting:
   When a survivor is real, fix the test; raising a recorded count is a REQUIRE-APPROVAL change
   (this file's Protected paths). `.stryker-tmp/reports/mutation.html` shows exactly which mutant
   lived (CI uploads it on failure).
+- **Deploy path (container + k8s probes).** The claim this gate defends is narrow and worth stating:
+  *liveness and readiness are not the same signal, and the manifests say what the image does.*
+  ```bash
+  cd backend && docker build -t starter/bookshelf-server:dev -f Dockerfile .     # → 425MB image
+  docker run -d --name bookshelf-app --read-only --tmpfs /tmp -p 18080:8080 -p 18081:8081 \
+    -e QUARKUS_DATASOURCE_JDBC_URL='jdbc:postgresql://host.docker.internal:5435/bookshelf' \
+    -e QUARKUS_DATASOURCE_USERNAME=bookshelf -e QUARKUS_DATASOURCE_PASSWORD=bookshelf_dev \
+    starter/bookshelf-server:dev
+  curl -fsS http://127.0.0.1:18081/q/health/live    # → {"status":"UP"}
+  curl -fsS http://127.0.0.1:18081/q/health/ready   # → UP + "Database connections health check"
+  ```
+  Note the ports: probes are on **8081** (Quarkus), the krpc gateway is on **8080** — see the
+  "HTTP port split" block in `application.properties` for why they cannot share.
+  `--read-only --tmpfs /tmp` mirrors `readOnlyRootFilesystem: true` in the Deployment, so the
+  manifest's security context is exercised locally rather than discovered in a cluster.
+  **Negative probe (ran 2026-07-29, against a throwaway Postgres so no shared dev DB was harmed):**
+  `docker stop <pg>` → within ~6s `/q/health/ready` returns **503** `DOWN`
+  (`validation check failed for the default DataSource`) while `/q/health/live` stays **200** and
+  the container keeps `running=true restarts=0`; `docker start <pg>` → readiness back to 200. That
+  asymmetry IS the gate: if the datasource check ever leaks into liveness, a single Postgres blip
+  turns into a cluster-wide restart storm, and this probe is what catches it. (Second probe, on the
+  manifests: change `readinessProbe:` to `readinessProbes:` → kubeconform reports
+  `additional properties 'readinessProbes' not allowed` → revert.)
+  Manifest validation — `kubectl apply --dry-run=client -f k8s/` needs a reachable API server even
+  for a *client* dry-run (it resolves kind→resource via discovery), so it is not an offline gate.
+  The offline equivalent, no cluster and nothing installed on the host:
+  ```bash
+  docker run --rm -v "$PWD/k8s:/manifests:ro" ghcr.io/yannh/kubeconform:latest \
+    -strict -summary -kubernetes-version 1.31.0 /manifests    # → Valid: 2, Invalid: 0
+  ```
 - **Secrets.** `gitleaks git --config .gitleaks.toml .` over full history → clean.
 - **Selfcheck push gates.** `bash .githooks/pre-push --range origin/main..HEAD` → clean on a
   clean branch. Negative probes: (①) edit one char in `frontend/packages/api-client/src/*.ts`,

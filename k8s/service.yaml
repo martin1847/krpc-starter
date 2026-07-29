@@ -1,0 +1,28 @@
+# Cluster-internal address for bookshelf-server. ClusterIP on purpose: nothing here is
+# internet-facing. Exposure (Ingress / Gateway API / LoadBalancer) is an environment decision, and
+# the two ports want different answers — HTTP terminates at an Ingress, gRPC usually does not.
+apiVersion: v1
+kind: Service
+metadata:
+  name: bookshelf-server
+  labels:
+    app.kubernetes.io/name: bookshelf-server
+    app.kubernetes.io/part-of: krpc-starter
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: bookshelf-server
+  ports:
+    # krpc HTTP gateway: /agent/discover, /agent/invoke, /mcp (when KRPC_MCP=true). Health lives on 8081 (not in this Service).
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+      appProtocol: http
+    # krpc gRPC (rpc.server.port). appProtocol: kubernetes.io/h2c tells an HTTP/2-aware proxy or
+    # mesh not to downgrade this to HTTP/1.1 — gRPC over cleartext needs h2c end to end.
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+      protocol: TCP
+      appProtocol: kubernetes.io/h2c
