@@ -28,7 +28,10 @@ generated from it.
    Grab your platform binary + SHA256SUMS from
    <https://github.com/martin1847/krpc-crates/releases/latest>, then e.g.
    `rpcurl http://127.0.0.1:50051/bookshelf-server/Bookshelf/listBooks -d '{}'`.
-3. **Toolchain sanity**: JDK 21 + Docker (backend), Node 20 + pnpm (frontend). Then
+3. **Toolchain sanity**: JDK 21 + Docker (backend), Node 20 + pnpm (frontend) — or skip the
+   host setup entirely: `.devcontainer/` ships JDK 21 + Node 20 + pnpm, a default-deny egress
+   firewall (blast-radius reduction for agent sessions, not a security boundary), and
+   pre-wired git hooks. Then
    `docker compose -f backend/docker-compose.yml up -d` → `cd backend && ./gradlew build` →
    `cd frontend && pnpm i && pnpm typecheck`.
 4. **Read the gates before touching code**: "Verification recipes" below — every gate has a
@@ -121,8 +124,21 @@ Every gate here is *live* — prove it by making it fail, then reverting:
 - **Selfcheck push gates.** `bash .githooks/pre-push --range origin/main..HEAD` → clean on a
   clean branch. Negative probes: (①) edit one char in `frontend/packages/api-client/src/*.ts`,
   commit → BLOCKED; (③) add `db/migration/V1__probe.sql` (V1 exists on baseline), commit →
-  BLOCKED; revert both. (②) contract-without-regen prints a WARN only — the
-  api-client-freshness gate is the arbiter.
+  BLOCKED; (④) commit a file with >1500 added lines → BLOCKED; revert all. (②)
+  contract-without-regen prints a WARN only — the api-client-freshness gate is the arbiter.
+- **Egress firewall (inside the dev container).** `curl -m 5 https://example.com` → must fail;
+  `curl -m 5 https://api.github.com` → must succeed (positive control).
+
+## Generated & protected paths
+
+Explicit path classes, so an agent never has to guess what it may touch. (The
+AGENTS.md spec has no section for this yet; this repo declares it anyway.)
+
+| Class | Paths | Rule |
+| --- | --- | --- |
+| **Generated** | `frontend/packages/api-client/**` | Read to review; never hand-edit — regenerate (`gen-ts.sh`). Hook ① + freshness CI enforce. |
+| **Machine-managed** | `frontend/pnpm-lock.yaml` | Never edit or read into context (~100k+ tokens of noise); `.claude/settings.json` denies reads. Change it only via `pnpm`. |
+| **Protected** | `.githooks/**`, `.github/workflows/**`, `.devcontainer/init-firewall.sh` | Changes require explicit human approval in the PR description. Local hooks are agent-writable by nature — that is WHY the `selfcheck` CI re-runs the same script server-side; weakening a gate is a REQUIRE-APPROVAL change. |
 
 ## Generated-artifact guardrails
 
