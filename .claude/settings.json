@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(frontend/pnpm-lock.yaml)",
+      "Read(**/node_modules/**)",
+      "Read(**/build/**)",
+      "Read(**/dist/**)",
+      "Read(**/.next/**)"
+    ]
+  }
+}

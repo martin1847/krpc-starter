@@ -74,11 +74,33 @@ check_flyway_collision() {
   done <<< "$new_migs"
 }
 
+# ④ Oversized push (PR-size discipline).
+#   Source: review effectiveness collapses past a few hundred changed lines
+#   (SmartBear/Google review norms; Google eng-practices authorizes rejecting a
+#   CL for size alone), and agent-era mega-PRs destroy bisect and revert
+#   granularity (Bun 1M-line single-PR case, 2026-05). Generated client and
+#   lockfile are excluded from the count.
+#   Negative probe: commit a file with >1500 added lines, run
+#   `--range HEAD~1..HEAD` → BLOCKED; revert.
+check_push_size() {
+  local range="$1" added
+  added=$(git diff --numstat "$range" -- . \
+    ':(exclude)frontend/packages/api-client/*' \
+    ':(exclude)frontend/pnpm-lock.yaml' \
+    | awk '$1 != "-" {s+=$1} END {print s+0}')
+  if [ "$added" -gt 1500 ]; then
+    printf 'pre-push: BLOCKED — %s added lines in one push (limit 1500; generated client + lockfile excluded).\n' "$added" >&2
+    printf '  Split the work into stacked, independently reviewable PRs.\n' >&2
+    FAIL=1
+  fi
+}
+
 check_range() {
   local range="$1" remote_ref="${2:-}"
   check_client_hand_edit "$range"
   check_contract_regen "$range"
   check_flyway_collision "$range"
+  check_push_size "$range"
 }
 
 # driver: hook mode (ranges on stdin) or --range mode (CI / manual re-run)
