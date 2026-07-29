@@ -74,13 +74,19 @@ jobs:
       # a line the tests execute but never check. Fresh checkout = no incremental state, so this
       # is always the full sweep (~5s for 130 mutants); per-file floors are the break condition.
       - name: Mutation (assertion strength)
+        id: mutation
         run: pnpm mutation
 
       # The HTML report is the only readable way to see WHICH mutant survived; keep it on red.
+      # `always() && this step failed` so an unrelated later failure never grabs the artifact slot,
+      # and a red mutation step always publishes one. The report lives in a dot-directory, hence
+      # include-hidden-files; if-no-files-found: error so a silently-missing report is not a pass.
       - name: Upload mutation report
-        if: failure()
+        if: always() && steps.mutation.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: mutation-report
           path: frontend/.stryker-tmp/reports/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 7

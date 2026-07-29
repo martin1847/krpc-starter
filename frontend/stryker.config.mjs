@@ -14,10 +14,12 @@
  * backend's only service test is a `@QuarkusTest` (container boot + Postgres per run), so PIT-style
  * per-mutant reruns there are not viable; that side stays on ArchUnit + integration tests.
  *
- * Excluded on purpose (not an oversight):
- *   - `packages/api/src/rpc.ts`, `trace.ts` — demo transport / traceparent generation, no unit
- *     tests today. Mutation score would just re-report "no tests"; that is the coverage gate's
- *     job, not this one's. Add them here the day they get tests.
+ * The globs are directory-wide on purpose: a NEW file in `packages/core` or `packages/api` enters
+ * the gate by default and fails `check-mutation-floors.mjs` as unregistered, instead of quietly
+ * sitting outside it. Only two files are named exclusions:
+ *   - `packages/api/src/rpc.ts`, `trace.ts` — untested today; excluded from mutation. There is no
+ *     coverage gate standing behind them either. Candidates for inclusion the day they get tests.
+ * Out of scope entirely:
  *   - `packages/api-client/**` — generated, never hand-edited (see AGENTS.md).
  *   - `packages/app`, `apps/**` — UI; no pure unit tests to run against mutants.
  *
@@ -38,11 +40,10 @@ export default {
 
   mutate: [
     'packages/core/src/**/*.ts',
-    'packages/api/src/types.ts',
-    'packages/api/src/transport.ts',
-    'packages/api/src/bookshelf.ts',
-    'packages/api/src/query.ts',
+    'packages/api/src/**/*.ts',
     '!**/*.test.ts',
+    '!packages/api/src/rpc.ts',
+    '!packages/api/src/trace.ts',
   ],
 
   // Run only the tests that covered the mutated line (Stryker gets the map from vitest's
@@ -56,8 +57,8 @@ export default {
 
   // MEASURED baseline (2026-07-29, clean tree): 130 mutants, 97 killed, 21 survived,
   // 12 no-coverage -> 74.62% project score. `break` sits a few points under that as a coarse
-  // safety net; the sharp gate is the PER-FILE floor in scripts/check-mutation-floors.mjs
-  // (a project-wide number is too blunt — one deleted assertion moves it by ~1.5 points).
-  // Raise these when the real score rises; never lower them to make a red build green.
+  // safety net only; the sharp gate is the per-file, zero-slack ratchet on undetected-mutant
+  // COUNT in scripts/check-mutation-floors.mjs (a project-wide percentage is too blunt — one
+  // deleted assertion moves it by ~1.5 points). Never lower either to make a red build green.
   thresholds: { high: 90, low: 75, break: 70 },
 };

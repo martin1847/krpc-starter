@@ -23,7 +23,8 @@ Judgment required — a hook cannot catch these:
 - [ ] **New/changed tests actually assert.** A green suite proves the line ran, not that anything
       checked it. If you touched `packages/core` or `packages/api` logic or their tests, run
       `cd frontend && pnpm mutation` (~5s): a surviving mutant is a behavior change no assertion
-      noticed. Fix the assertion, never the floor in `scripts/check-mutation-floors.mjs`.
+      noticed. Fix the assertion — raising a recorded count in `scripts/check-mutation-floors.mjs`
+      (or narrowing what gets mutated) is a gate change and needs explicit approval in the PR.
 - [ ] **Gates that don't run on PR CI** (japicmp, native build) — if your change
       touches their surface, run them manually or write "not verified" in the PR.
 - [ ] **New env vars / secrets** are listed in the PR description (name, format,
