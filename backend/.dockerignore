@@ -1,0 +1,25 @@
+# Build context = backend/ (see Dockerfile header). Everything here is either a host-only build
+# artifact that would poison the image build, or dead weight in the context tarball.
+#
+# `**/build` matches path SEGMENTS named `build` — it does not match `build.gradle`, which must
+# stay in the context.
+**/build
+**/.gradle
+**/bin
+
+# Local scratch output of scripts/gen-ts.sh (the consumed client is committed under frontend/).
+generated-ts
+
+# Dev-only Postgres. The image must never carry a compose file that implies a bundled DB.
+docker-compose.yml
+db/init
+
+# IDE / logs / local env
+.idea
+*.log
+.env
+.env*
+
+# The image is built from source, not from a Docker/k8s definition.
+Dockerfile
+.dockerignore

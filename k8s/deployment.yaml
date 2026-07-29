@@ -1,0 +1,131 @@
+# Minimal, honest production shape for bookshelf-server. Plain YAML on purpose — no helm, no
+# kustomize: a starter should show the primitives a reader can diff against the API reference,
+# not a templating layer they have to learn first. Apply with:
+#
+#   kubectl apply -f k8s/
+#
+# NOT included, deliberately: a database. The Deployment consumes an EXTERNAL Postgres via the
+# QUARKUS_DATASOURCE_* env below. Running a stateful DB as a plain Deployment is the single most
+# common way a starter teaches a data-loss pattern; if you want one in-cluster, use an operator or
+# a StatefulSet with a PVC, in its own manifest, with a backup story.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bookshelf-server
+  labels:
+    app.kubernetes.io/name: bookshelf-server
+    app.kubernetes.io/part-of: krpc-starter
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bookshelf-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bookshelf-server
+        app.kubernetes.io/part-of: krpc-starter
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        # Must match `USER 185` in backend/Dockerfile (the UBI9 openjdk-21-runtime default user).
+        # Asserted here too so a base-image change that reintroduces root fails to schedule instead
+        # of quietly running privileged.
+        runAsUser: 185
+        fsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bookshelf-server
+          # PLACEHOLDER — replace with your registry path + an immutable tag or digest.
+          # `:dev` is what `docker build` tags locally; never deploy a mutable tag to production.
+          image: starter/bookshelf-server:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080      # krpc HTTP gateway: /agent/discover, /agent/invoke, /mcp
+            - name: grpc
+              containerPort: 50051     # krpc gRPC (rpc.server.port in application.properties)
+            # Quarkus' own HTTP server, carrying ONLY /q/health/*. Separate from 8080 because
+            # krpc's gateway is a standalone server that already owns 8080 (see the "HTTP port
+            # split" block in application.properties). Declared but intentionally absent from
+            # service.yaml: kubelet probes the pod IP directly, so the probe surface never needs
+            # a Service — and should not have one.
+            - name: health
+              containerPort: 8081
+          env:
+            # ── Datasource: ALL PLACEHOLDERS. This chart deploys no DB; point these at yours. ──
+            # Quarkus maps QUARKUS_DATASOURCE_JDBC_URL -> quarkus.datasource.jdbc.url, overriding
+            # the dev default (127.0.0.1:5435) baked into application.properties.
+            - name: QUARKUS_DATASOURCE_JDBC_URL
+              value: "jdbc:postgresql://postgres.example.svc.cluster.local:5432/bookshelf"  # PLACEHOLDER
+            - name: QUARKUS_DATASOURCE_USERNAME
+              value: "bookshelf"                                                            # PLACEHOLDER
+            # The password has NO committed default for the prod profile (see
+            # application.properties) — it is injected here and only here. Create the Secret out of
+            # band, e.g.:
+            #   kubectl create secret generic bookshelf-db --from-literal=password='...'
+            # Never add a literal `value:` to this key and never commit the Secret manifest.
+            - name: QUARKUS_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bookshelf-db   # PLACEHOLDER — Secret is NOT created by this manifest
+                  key: password
+            # ── Observability: the app already emits OTel spans via the 'cdi' exporter; the
+            # endpoint is runtime config. PLACEHOLDER — point at your Collector, or drop this env
+            # and the exporter simply has nowhere to ship.
+            - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://otel-collector.observability.svc.cluster.local:4317"            # PLACEHOLDER
+          # Startup gate: Flyway runs migrations at boot (quarkus.flyway.migrate-at-start), so first
+          # boot against a fresh DB is the slow path. This probe buys it up to 30 x 2s = 60s, and
+          # liveness/readiness do not begin until it passes — without it a slow migration looks like
+          # a hung process and liveness restarts the pod mid-migration.
+          startupProbe:
+            httpGet:
+              path: /q/health/started
+              port: health
+            periodSeconds: 2
+            failureThreshold: 30
+          # Liveness = "is this JVM wedged?" It deliberately does NOT include the datasource: a
+          # Postgres outage must not trigger a restart storm across every replica.
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: health
+            periodSeconds: 10
+            failureThreshold: 3
+          # Readiness = "should this pod get traffic?" Agroal's datasource check rides here, so a
+          # DB outage pulls pods out of the Service endpoints instead of killing them.
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: health
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            # Starting point for a JVM Quarkus service, not a measured number — profile your own
+            # load before trusting it. requests == the floor the scheduler reserves; the memory
+            # limit is what the JVM sizes its heap against (JDK 21 is cgroup-aware, so there are no
+            # -Xmx flags in the Dockerfile). Keep requests == limits on memory: a JVM that gets
+            # OOM-killed for exceeding a limit it already sized its heap against is a bad trade.
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # readOnlyRootFilesystem: true above means the JVM needs a writable /tmp
+            # (hsperfdata, and Netty may unpack native libs there).
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      # Give Quarkus room to drain in-flight gRPC calls before SIGKILL.
+      terminationGracePeriodSeconds: 30

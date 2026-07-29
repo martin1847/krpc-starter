@@ -27,6 +27,11 @@ dependencies {
     implementation "io.quarkus:quarkus-agroal"               // connection pool + JTA (@Transactional)
     implementation "io.quarkus:quarkus-jdbc-postgresql"      // PostgreSQL driver
     implementation "io.quarkus:quarkus-flyway"               // runs db/migration/V*.sql at startup
+    // Kubernetes probe surface: /q/health/live (liveness), /q/health/ready (readiness),
+    // /q/health/started (startup). Agroal registers a datasource readiness check automatically, so
+    // readiness turns DOWN when Postgres is unreachable while liveness stays UP — that split is the
+    // whole point of the two k8s probes (see k8s/deployment.yaml).
+    implementation "io.quarkus:quarkus-smallrye-health"
 
     // OpenTelemetry (vendor-neutral: OTel API/SDK + OTLP/logging exporter only, no vendor SDK).
     // krpc 1.1.1 ships a built-in server interceptor — spans appear with ZERO hand-written filter.
