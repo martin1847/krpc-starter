@@ -88,6 +88,22 @@ Open **http://localhost:3000**:
 > If the Catalog screen shows *"Could not load books… Is the backend running?"*, the backend from
 > step 1 isn't up (or Postgres isn't healthy yet).
 
+#### Reaching the dev backend from a device or emulator
+
+The default backend host is `http://localhost:8080` (`frontend/packages/api/src/bookshelf.ts`),
+but "localhost" means a different machine depending on where the native app runs:
+
+- **iOS Simulator** — shares the host's network namespace, so the default just works.
+- **Android Emulator** — `localhost` resolves to the emulator itself, not your dev machine. Point
+  it at the emulator's host-loopback alias:
+  `EXPO_PUBLIC_BACKEND_HOST=http://10.0.2.2:8080 pnpm dev:mobile`
+- **Expo Go on a physical device** — the device is on your LAN, not the dev machine. Use your dev
+  machine's LAN IP:
+  `EXPO_PUBLIC_BACKEND_HOST=http://192.168.x.x:8080 pnpm dev:mobile`
+
+The Home tab's `EXPO_PUBLIC_KRPC_HOST` (default the public `demo.krpc.tech` sandbox, see
+`frontend/packages/api/src/transport.ts`) follows the same rule if you self-host that sandbox.
+
 ---
 
 ## The whole-stack contract seam
