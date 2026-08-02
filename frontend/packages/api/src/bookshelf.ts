@@ -10,9 +10,15 @@
  *
  * Unlike the Hello demo (which calls the public MCP sandbox at demo.krpc.tech), this talks to the
  * LOCAL krpc-service-starter backend — start it first (see README). URL resolution mirrors
- * transport.ts:
- *   - web (has `window`): same-origin `/backend/agent/invoke`, proxied to :8080 (avoids CORS);
- *   - native / SSR (no `window`): the backend host directly (default http://localhost:8080).
+ * transport.ts. Note that a bare `typeof window !== 'undefined'` is NOT sufficient to detect
+ * "web": React Native (Expo/Hermes) also sets `global.window`, so that check is true on RN too.
+ * RN is detected first: RN's runtime init sets `navigator.product = 'ReactNative'` (stable across
+ * RN 0.83.x; re-verify on RN upgrades) — it is an internal convention, not a public Platform API
+ * contract. Hermes has no other browser-only globals, so nothing besides `navigator` and `window`
+ * may be used here.
+ *   - web (real browser): same-origin `/backend/agent/invoke`, proxied to :8080 (avoids CORS);
+ *   - native / SSR (RN, or no `window` at all): the backend host directly (default
+ *     http://localhost:8080) — RN's `fetch` cannot resolve a relative URL.
  */
 import { BookshelfService } from '@krpc-starter/api-client';
 import type { MethodConfig, RpcService } from 'krpc-base';
@@ -44,8 +50,8 @@ function envBackendHost(): string {
  * Exported so tests can cover both branches.
  */
 export function resolveAgentInvokeUrl(): string {
-  const hasWindow = typeof window !== 'undefined';
-  if (hasWindow) return `${WEB_BACKEND_PROXY}/agent/invoke`;
+  const isReactNative = typeof navigator !== 'undefined' && navigator.product === 'ReactNative';
+  if (!isReactNative && typeof window !== 'undefined') return `${WEB_BACKEND_PROXY}/agent/invoke`;
   return `${envBackendHost()}/agent/invoke`;
 }
 
