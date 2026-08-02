@@ -160,6 +160,11 @@ docker compose up -d
 | WeChat in-app browser (H5) | ✅ | It's just mobile web — the `apps/web` build runs inside WeChat's WebView |
 | **WeChat Mini-Program** | ❌ | **Not supported.** Mini-Programs run in a different runtime (no DOM, no react-native-web), so this stack does not target them. If you need a Mini-Program, use a framework built for it such as [Taro](https://taro.jd.com/) as a separate target. |
 
+> Web in the browser is served by the Next.js app (`frontend/apps/web`), not by Expo's own web
+> target: `frontend/apps/mobile` only ships iOS/Android, and running `expo start --web` from it is
+> not supported — the same-origin backend proxies (`/backend/*`, `/krpc/*`) only exist in
+> `apps/web`'s `next.config.mjs`, so Metro's web bundle can't reach the backend.
+
 ---
 
 ## Graduation path — growing out of the starter
