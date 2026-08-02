@@ -11,12 +11,22 @@ describe('resolveAgentInvokeUrl', () => {
     vi.unstubAllEnvs();
   });
 
-  it('uses the same-origin proxy path on web (has window)', () => {
+  it('uses the same-origin proxy path on web (has window, not React Native)', () => {
     vi.stubGlobal('window', { location: { host: 'localhost:3000' } });
+    vi.stubGlobal('navigator', { product: 'Gecko' });
     expect(resolveAgentInvokeUrl()).toBe(`${WEB_BACKEND_PROXY}/agent/invoke`);
   });
 
   it('hits the backend host directly when window is absent (native/SSR)', () => {
+    expect(resolveAgentInvokeUrl()).toBe(`${DEFAULT_BACKEND_HOST}/agent/invoke`);
+  });
+
+  it('hits the backend host directly on React Native, even though RN also sets `window`', () => {
+    // React Native (Expo/Hermes) sets `global.window` — the bug this test guards against is
+    // trusting `typeof window !== 'undefined'` alone, which is also true on RN, sending RN's
+    // fetch a same-origin relative URL it cannot resolve.
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('navigator', { product: 'ReactNative' });
     expect(resolveAgentInvokeUrl()).toBe(`${DEFAULT_BACKEND_HOST}/agent/invoke`);
   });
 
