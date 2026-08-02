@@ -95,12 +95,43 @@ check_push_size() {
   fi
 }
 
+# ⑤ Mutation ratchet — new/changed mutate-eligible file missing from MEASURED (warn-only).
+#   Source: frontend/scripts/check-mutation-floors.mjs registers every file the Stryker `mutate`
+#   glob touches in a MEASURED table (exact per-file ratchet); today an unregistered file only
+#   surfaces when CI runs `pnpm mutation` and turns red. This surfaces it at push time instead,
+#   without gating the push — `pnpm mutation` / CI stays the arbiter. The glob mirrors
+#   frontend/stryker.config.mjs `mutate` (lines 41-47) — keep the two in sync if that glob changes:
+#     packages/core/src/**/*.ts + packages/api/src/**/*.ts, minus *.test.ts, rpc.ts, trace.ts.
+#   Negative probe: add a new .ts file under frontend/packages/core/src/, commit, run
+#   `--range HEAD~1..HEAD` → WARN naming the file; revert.
+check_mutation_ratchet() {
+  local range="$1" measured_file="frontend/scripts/check-mutation-floors.mjs" changed f key
+  [ -f "$measured_file" ] || return 0
+  changed=$(git diff --name-only --diff-filter=AMR "$range" -- \
+    'frontend/packages/core/src/*.ts' 'frontend/packages/api/src/*.ts' 2>/dev/null || true)
+  [ -n "$changed" ] || return 0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in
+      *.test.ts) continue ;;
+      frontend/packages/api/src/rpc.ts|frontend/packages/api/src/trace.ts) continue ;;
+    esac
+    key="${f#frontend/}"
+    if ! grep -qF "'$key':" "$measured_file"; then
+      printf 'pre-push: WARN — %s is mutate-eligible but not registered in MEASURED\n' "$key" >&2
+      printf '  (frontend/scripts/check-mutation-floors.mjs). Run `cd frontend && pnpm mutation` —\n' >&2
+      printf '  the failure message prints the exact MEASURED entry to add.\n' >&2
+    fi
+  done <<< "$changed"
+}
+
 check_range() {
   local range="$1" remote_ref="${2:-}"
   check_client_hand_edit "$range"
   check_contract_regen "$range"
   check_flyway_collision "$range"
   check_push_size "$range"
+  check_mutation_ratchet "$range"
 }
 
 # driver: hook mode (ranges on stdin) or --range mode (CI / manual re-run)
